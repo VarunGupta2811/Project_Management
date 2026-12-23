@@ -161,7 +161,6 @@ TaskFlow/
 │   ├── prisma/
 │   │   ├── migrations/
 │   │   ├── schema.prisma
-│   │   └── seed.ts
 │   ├── src/
 │   │   ├── config/
 │   │   ├── middleware/
@@ -223,7 +222,7 @@ The Compose services include:
 
 - PostgreSQL on `5432`
 - Redis on `6379`
-- Optional MinIO on `9000` and `9001`
+- 
 
 ### 2. Configure environment
 
@@ -416,7 +415,6 @@ Concept notes are available in the [`docs/`](./docs) directory:
 
 ## ⚠️ Known Local Limitations
 
-- MinIO is configured for future object-storage migration but is not currently required for local attachments.
 - Google and GitHub OAuth routes require provider credentials.
 - Mailpit was removed after Gmail SMTP was configured.
 - The JWT and TOTP modules are separate learning features and require further production hardening.

@@ -9,6 +9,7 @@ type OAuthProfile = {
   id: string;
   displayName?: string;
   emails?: Array<{ value: string }>;
+  _json?: { email_verified?: boolean };
 };
 
 export function oauthRouter(prisma: PrismaClient) {
@@ -18,8 +19,13 @@ export function oauthRouter(prisma: PrismaClient) {
   async function findOrCreateOAuthUser(profile: OAuthProfile) {
     const email = profile.emails?.[0]?.value?.trim().toLowerCase();
     if (!email) throw new Error("OAuth provider did not return an email.");
+    if (profile._json?.email_verified === false) {
+      throw new Error("OAuth provider email is not verified.");
+    }
     const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) return existing;
+    if (existing) {
+      throw new Error("OAuth account linking requires explicit confirmation.");
+    }
     return prisma.user.create({
       data: {
         email,
@@ -70,18 +76,26 @@ export function oauthRouter(prisma: PrismaClient) {
     );
   }
 
-  router.get("/google", (_request: Request, response: Response) => {
+  router.get("/google", (request: Request, response: Response) => {
     if (!process.env.GOOGLE_CLIENT_ID) {
       response.status(503).json({ code: "OAUTH_DISABLED", message: "Google OAuth is not configured." });
       return;
     }
-    passport.authenticate("google", { scope: ["openid", "email", "profile"], session: false })(
-      _request,
+    const state = randomBytes(24).toString("hex");
+    request.session.oauthState = state;
+    passport.authenticate("google", { scope: ["openid", "email", "profile"], state, session: false })(
+      request,
       response,
     );
   });
 
   router.get("/google/callback", (request: Request, response: Response, next) => {
+    const returnedState = typeof request.query.state === "string" ? request.query.state : "";
+    if (!request.session.oauthState || returnedState !== request.session.oauthState) {
+      response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/login?oauth=invalid_state`);
+      return;
+    }
+    delete request.session.oauthState;
     passport.authenticate("google", { session: false }, (error, user) => {
       if (error || !user) {
         response.redirect("/login");
@@ -99,20 +113,28 @@ export function oauthRouter(prisma: PrismaClient) {
           return;
         }
         request.session.userId = (user as { id: string }).id;
-        response.redirect("/dashboard");
+        response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
       });
     })(request, response, next);
   });
 
-  router.get("/github", (_request: Request, response: Response) => {
+  router.get("/github", (request: Request, response: Response) => {
     if (!process.env.GITHUB_CLIENT_ID) {
       response.status(503).json({ code: "OAUTH_DISABLED", message: "GitHub OAuth is not configured." });
       return;
     }
-    passport.authenticate("github", { scope: ["user:email"], session: false })(_request, response);
+    const state = randomBytes(24).toString("hex");
+    request.session.oauthState = state;
+    passport.authenticate("github", { scope: ["user:email"], state, session: false })(request, response);
   });
 
   router.get("/github/callback", (request: Request, response: Response, next) => {
+    const returnedState = typeof request.query.state === "string" ? request.query.state : "";
+    if (!request.session.oauthState || returnedState !== request.session.oauthState) {
+      response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/login?oauth=invalid_state`);
+      return;
+    }
+    delete request.session.oauthState;
     passport.authenticate("github", { session: false }, (error: Error | null, user: unknown) => {
       if (error || !user) {
         response.redirect("/login");
@@ -130,7 +152,7 @@ export function oauthRouter(prisma: PrismaClient) {
           return;
         }
         request.session.userId = (user as { id: string }).id;
-        response.redirect("/dashboard");
+        response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
       });
     })(request, response, next);
   });

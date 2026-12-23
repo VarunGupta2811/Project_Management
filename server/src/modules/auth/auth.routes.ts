@@ -27,11 +27,7 @@ export function authRouter(
       const input = registerSchema.parse(request.body);
       const existing = await prisma.user.findUnique({ where: { email: input.email } });
       if (existing) {
-        response.status(409).json({
-          code: "EMAIL_EXISTS",
-          message: "An account with this email already exists.",
-          details: undefined,
-        });
+        response.status(202).json({ message: "If the account can be registered, a verification code has been sent." });
         return;
       }
 
@@ -137,9 +133,9 @@ export function authRouter(
       }
 
       if (user.lockedUntil && user.lockedUntil > new Date()) {
-        response.status(423).json({
-          code: "ACCOUNT_LOCKED",
-          message: "This account is temporarily locked.",
+        response.status(401).json({
+          code: "INVALID_CREDENTIALS",
+          message: "Email or password is incorrect.",
           details: undefined,
         });
         return;
@@ -227,6 +223,10 @@ export function authRouter(
   router.post("/logout", csrfProtection, requireSession(prisma), async (request: Request, response: Response, next) => {
     try {
       if (request.session.userId) {
+        await prisma.refreshToken.updateMany({
+          where: { userId: request.session.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
         await prisma.session.updateMany({
           where: { id: request.sessionID },
           data: { isActive: false },
@@ -239,6 +239,7 @@ export function authRouter(
         }
         response.clearCookie("taskflow.sid");
         response.clearCookie("taskflow.csrf");
+        response.clearCookie("taskflow.refresh");
         response.status(204).send();
       });
     } catch (error) {
@@ -250,6 +251,10 @@ export function authRouter(
     try {
       const userId = request.session.userId;
       if (userId) {
+        await prisma.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
         await prisma.session.updateMany({
           where: { userId, isActive: true },
           data: { isActive: false },
@@ -262,6 +267,7 @@ export function authRouter(
         }
         response.clearCookie("taskflow.sid");
         response.clearCookie("taskflow.csrf");
+        response.clearCookie("taskflow.refresh");
         response.status(204).send();
       });
     } catch (error) {
@@ -347,6 +353,10 @@ export function authRouter(
         prisma.session.updateMany({
           where: { userId: user.id, isActive: true },
           data: { isActive: false },
+        }),
+        prisma.refreshToken.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date() },
         }),
       ]);
 

@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../store/auth";
-import type { ApiError } from "../api/client";
+import { apiRequest, setCsrfToken, type ApiError } from "../api/client";
 import { useState } from "react";
 
 const schema = z.object({
@@ -17,6 +17,8 @@ export default function LoginPage() {
   const login = useAuthStore((state) => state.login);
   const navigate = useNavigate();
   const [serverError, setServerError] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const {
     register,
     handleSubmit,
@@ -29,6 +31,27 @@ export default function LoginPage() {
     setServerError("");
     try {
       await login(values.email, values.password);
+      navigate("/dashboard");
+    } catch (error) {
+      const apiError = error as ApiError & { code?: string };
+      if (apiError.code === "MFA_REQUIRED") {
+        setMfaRequired(true);
+        setServerError("");
+      } else {
+        setServerError(apiError.message);
+      }
+    }
+  }
+
+  async function verifyMfa() {
+    setServerError("");
+    try {
+      const result = await apiRequest<{ verified: true; csrfToken: string }>("/auth/2fa/login/verify", {
+        method: "POST",
+        body: JSON.stringify({ code: mfaCode }),
+      });
+      setCsrfToken(result.csrfToken);
+      await useAuthStore.getState().loadSession();
       navigate("/dashboard");
     } catch (error) {
       setServerError((error as ApiError).message);
@@ -56,6 +79,22 @@ export default function LoginPage() {
             {isSubmitting ? "Signing in..." : "Sign in"}
           </button>
         </form>
+        {mfaRequired && (
+          <div className="otp-panel">
+            <label htmlFor="mfa-code">Authenticator code</label>
+            <input
+              id="mfa-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={mfaCode}
+              onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
+            />
+            <button type="button" disabled={mfaCode.length !== 6} onClick={() => void verifyMfa()}>
+              Verify authenticator
+            </button>
+          </div>
+        )}
         <p className="auth-link">
           New to TaskFlow? <Link to="/register">Create an account</Link>
         </p>

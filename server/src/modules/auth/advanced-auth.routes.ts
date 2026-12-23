@@ -12,7 +12,9 @@ function hashToken(token: string) {
 }
 
 function authSecret() {
-  return process.env.JWT_SECRET ?? "development-only-jwt-secret-change-in-production";
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET must be configured.");
+  return secret;
 }
 
 export function advancedAuthRouter(prisma: PrismaClient, csrfProtection: DoubleCsrfProtection) {

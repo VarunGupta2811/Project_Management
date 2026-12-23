@@ -8,6 +8,8 @@ import {
 } from "./auth.schemas.js";
 import { generateOtp, hashOtp, hashPassword, verifyPassword } from "./auth.utils.js";
 
+process.env.SESSION_SECRET ??= "test-session-secret";
+
 describe("authentication schemas", () => {
   it("accepts valid registration input", () => {
     expect(

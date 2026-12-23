@@ -99,6 +99,15 @@ export function attachmentRouter(prisma: PrismaClient, io?: SocketServer) {
 
   router.post(
     "/tasks/:taskId/attachments",
+    async (request: Request, _response: Response, next) => {
+      try {
+        const taskId = getRouteParam(request.params.taskId, "taskId");
+        await requireTaskProjectRole(prisma, request.authUser!.id, taskId, ["MANAGER", "MEMBER"]);
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
     upload.single("file"),
     async (request: Request, response: Response, next) => {
       try {
@@ -106,16 +115,22 @@ export function attachmentRouter(prisma: PrismaClient, io?: SocketServer) {
         await requireTaskProjectRole(prisma, request.authUser!.id, taskId, ["MANAGER", "MEMBER"]);
         if (!request.file) throw httpError(400, "FILE_REQUIRED", "A file is required.");
 
-        const attachment = await prisma.attachment.create({
-          data: {
-            taskId,
-            uploadedBy: request.authUser!.id,
-            fileKey: path.basename(request.file.filename),
-            mimeType: request.file.mimetype,
-            size: request.file.size,
-          },
-        });
-        io?.to(`task:${taskId}`).emit("attachment:added", attachment);
+        let attachment;
+        try {
+          attachment = await prisma.attachment.create({
+            data: {
+              taskId,
+              uploadedBy: request.authUser!.id,
+              fileKey: path.basename(request.file.filename),
+              mimeType: request.file.mimetype,
+              size: request.file.size,
+            },
+          });
+        } catch (error) {
+          await unlink(request.file.path).catch(() => undefined);
+          throw error;
+        }
+        request.app.locals.io?.to(`task:${taskId}`).emit("attachment:added", attachment);
         response.status(201).json(attachment);
       } catch (error) {
         next(error);
@@ -159,7 +174,7 @@ export function attachmentRouter(prisma: PrismaClient, io?: SocketServer) {
       );
       await prisma.attachment.delete({ where: { id: attachment.id } });
       await unlink(path.join(storageRoot, attachment.fileKey)).catch(() => undefined);
-      io?.to(`task:${attachment.taskId}`).emit("attachment:deleted", { id: attachment.id });
+      request.app.locals.io?.to(`task:${attachment.taskId}`).emit("attachment:deleted", { id: attachment.id });
       response.status(204).send();
     } catch (error) {
       next(error);

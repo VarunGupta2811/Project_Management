@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { Server as SocketServer } from "socket.io";
+import { createHmac } from "node:crypto";
 import { getRouteParam } from "../../utils/http.js";
 import {
   taskCreateSchema,
@@ -65,8 +66,13 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
         "MEMBER",
         "VIEWER",
       ]);
-      const page = Math.max(Number(request.query.page ?? 1), 1);
-      const limit = Math.min(Math.max(Number(request.query.limit ?? 20), 1), 100);
+      const pageParam = typeof request.query.page === "string" ? Number(request.query.page) : 1;
+      const limitParam = typeof request.query.limit === "string" ? Number(request.query.limit) : 20;
+      if (!Number.isInteger(pageParam) || pageParam < 1 || !Number.isInteger(limitParam) || limitParam < 1 || limitParam > 100) {
+        throw httpError(422, "INVALID_PAGINATION", "Page and limit must be positive integers.");
+      }
+      const page = pageParam;
+      const limit = limitParam;
       const where = {
         projectId,
         deletedAt: null,
@@ -113,6 +119,18 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
         "MEMBER",
       ]);
       const input = taskCreateSchema.parse(request.body);
+      if (input.assigneeId) {
+        const assigneeMember = await prisma.projectMember.findUnique({
+          where: { projectId_userId: { projectId, userId: input.assigneeId } },
+        });
+        if (!assigneeMember) throw httpError(422, "INVALID_ASSIGNEE", "Assignee must be a project member.");
+      }
+      if (input.parentId) {
+        const parent = await prisma.task.findUnique({ where: { id: input.parentId } });
+        if (!parent || parent.projectId !== projectId || parent.deletedAt) {
+          throw httpError(422, "INVALID_PARENT", "Parent task must belong to this project.");
+        }
+      }
       const task = await prisma.task.create({
         data: {
           projectId,
@@ -183,6 +201,24 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       if (!task || task.deletedAt) throw httpError(404, "TASK_NOT_FOUND", "Task not found.");
       await requireProjectRole(prisma, request.authUser!.id, task.projectId, ["MANAGER", "MEMBER"]);
       const input = taskUpdateSchema.parse(request.body);
+      if (input.assigneeId !== undefined) {
+        if (input.assigneeId === null) {
+        } else {
+          const assigneeMember = await prisma.projectMember.findUnique({
+            where: { projectId_userId: { projectId: task.projectId, userId: input.assigneeId } },
+          });
+          if (!assigneeMember) throw httpError(422, "INVALID_ASSIGNEE", "Assignee must be a project member.");
+        }
+      }
+      if (input.parentId !== undefined) {
+        if (input.parentId === null) {
+        } else {
+          const parent = await prisma.task.findUnique({ where: { id: input.parentId } });
+          if (!parent || parent.projectId !== task.projectId || parent.deletedAt) {
+            throw httpError(422, "INVALID_PARENT", "Parent task must belong to this project.");
+          }
+        }
+      }
       if (input.status === "DONE") {
         throw httpError(409, "APPROVAL_REQUIRED", "Only manager approval can move a task to Done.");
       }
@@ -261,6 +297,10 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       if (task.id === input.dependsOnId) {
         throw httpError(409, "INVALID_DEPENDENCY", "A task cannot depend on itself.");
       }
+      const dependency = await prisma.task.findUnique({ where: { id: input.dependsOnId } });
+      if (!dependency || dependency.projectId !== task.projectId || dependency.deletedAt) {
+        throw httpError(422, "INVALID_DEPENDENCY", "Dependency must belong to this project.");
+      }
       await prisma.taskDependency.create({
         data: { taskId: task.id, dependsOnId: input.dependsOnId },
       });
@@ -295,17 +335,24 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       if (task.assigneeId === request.authUser!.id) {
         throw httpError(409, "CONFLICT_OF_INTEREST", "A user cannot approve their own task.");
       }
-      await prisma.approval.create({
-        data: {
-          taskId: task.id,
-          approverId: request.authUser!.id,
-          decision: "APPROVED",
-          signature: "pending-secure-hmac",
-        },
-      });
-      await prisma.task.update({
-        where: { id: task.id },
-        data: { status: "DONE" },
+      await prisma.$transaction(async (transaction) => {
+        const secret = process.env.APPROVAL_HMAC_SECRET ?? process.env.SESSION_SECRET;
+        if (!secret) throw httpError(503, "APPROVAL_DISABLED", "Approval signing is not configured.");
+        const signature = createHmac("sha256", secret)
+          .update(`${task.id}:${request.authUser!.id}:${Date.now()}`)
+          .digest("hex");
+        await transaction.approval.create({
+          data: {
+            taskId: task.id,
+            approverId: request.authUser!.id,
+            decision: "APPROVED",
+            signature,
+          },
+        });
+        await transaction.task.update({
+          where: { id: task.id },
+          data: { status: "DONE" },
+        });
       });
       request.app.locals.io?.to(`project:${task.projectId}`).emit("task:updated", { id: task.id, status: "DONE" });
       response.status(201).json({ status: "APPROVED", taskId: task.id });

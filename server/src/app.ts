@@ -35,11 +35,20 @@ declare module "express-session" {
     userId?: string;
     csrfToken?: string;
     mfaUserId?: string;
+    oauthState?: string;
   }
 }
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
+  app.set("trust proxy", "loopback");
+  if (process.env.NODE_ENV === "production") {
+    if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required in production.");
+    if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required in production.");
+    if (!process.env.OTP_HMAC_SECRET && !process.env.SESSION_SECRET) {
+      throw new Error("OTP_HMAC_SECRET or SESSION_SECRET is required in production.");
+    }
+  }
   const redis =
     options.redis ??
     createClient({ url: process.env.REDIS_URL ?? "redis://localhost:6379" });
@@ -140,8 +149,8 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.use("/api/v1/auth", authRateLimit, authRouter(prisma, redis, doubleCsrfProtection));
-  app.use("/api/v1/auth", authRateLimit, advancedAuthRouter(prisma, doubleCsrfProtection));
-  app.use("/api/v1/auth", authRateLimit, oauthRouter(prisma));
+  app.use("/api/v1/auth", advancedAuthRouter(prisma, doubleCsrfProtection));
+  app.use("/api/v1/auth", oauthRouter(prisma));
   app.use("/api/v1", doubleCsrfProtection);
   app.use("/api/v1/workspaces", requireSession(prisma), workspaceRouter(prisma));
   app.use("/api/v1/projects", requireSession(prisma), projectRouter(prisma));

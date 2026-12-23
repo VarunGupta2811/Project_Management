@@ -41,7 +41,21 @@ export function workspaceRouter(prisma: PrismaClient) {
           ],
         },
         orderBy: { createdAt: "desc" },
-        include: { members: true },
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          createdAt: true,
+          updatedAt: true,
+          members: {
+            select: {
+              workspaceId: true,
+              userId: true,
+              role: true,
+              createdAt: true,
+            },
+          },
+        },
       });
       response.json({ data: workspaces, page: 1, limit: workspaces.length });
     } catch (error) {
@@ -60,7 +74,21 @@ export function workspaceRouter(prisma: PrismaClient) {
             create: { userId: request.authUser!.id, role: "ADMIN" },
           },
         },
-        include: { members: true },
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          createdAt: true,
+          updatedAt: true,
+          members: {
+            select: {
+              workspaceId: true,
+              userId: true,
+              role: true,
+              createdAt: true,
+            },
+          },
+        },
       });
       response.status(201).json(workspace);
     } catch (error) {
@@ -79,7 +107,22 @@ export function workspaceRouter(prisma: PrismaClient) {
             { members: { some: { userId: request.authUser!.id } } },
           ],
         },
-        include: { members: { include: { user: true } } },
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          createdAt: true,
+          updatedAt: true,
+          members: {
+            select: {
+              workspaceId: true,
+              userId: true,
+              role: true,
+              createdAt: true,
+              user: { select: { id: true, name: true, email: true } },
+            },
+          },
+        },
       });
       if (!workspace) throw httpError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
       response.json(workspace);
@@ -104,7 +147,7 @@ export function workspaceRouter(prisma: PrismaClient) {
         });
       }
       response.status(202).json({
-        message: "Invitation accepted for an existing user or queued for registration.",
+        message: "If the account exists, a workspace invitation has been added.",
       });
     } catch (error) {
       next(error);
@@ -143,6 +186,12 @@ export function workspaceRouter(prisma: PrismaClient) {
             workspaceId,
             userId,
           },
+        },
+      });
+      await prisma.projectMember.deleteMany({
+        where: {
+          userId,
+          project: { workspaceId },
         },
       });
       response.status(204).send();

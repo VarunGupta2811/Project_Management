@@ -51,8 +51,13 @@ export function projectRouter(prisma: PrismaClient) {
     try {
       const workspaceId = getRouteParam(request.params.workspaceId, "workspaceId");
       await requireWorkspaceMember(prisma, request.authUser!.id, workspaceId);
-      const page = Math.max(Number(request.query.page ?? 1), 1);
-      const limit = Math.min(Math.max(Number(request.query.limit ?? 20), 1), 100);
+      const pageParam = typeof request.query.page === "string" ? Number(request.query.page) : 1;
+      const limitParam = typeof request.query.limit === "string" ? Number(request.query.limit) : 20;
+      if (!Number.isInteger(pageParam) || pageParam < 1 || !Number.isInteger(limitParam) || limitParam < 1 || limitParam > 100) {
+        throw httpError(422, "INVALID_PAGINATION", "Page and limit must be positive integers.");
+      }
+      const page = pageParam;
+      const limit = limitParam;
       const [data, total] = await Promise.all([
         prisma.project.findMany({
           where: { workspaceId, deletedAt: null },

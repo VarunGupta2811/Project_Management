@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { PrismaClient } from "@prisma/client";
+import jwt from "jsonwebtoken";
 
 export interface AuthUser {
   id: string;
@@ -18,6 +19,37 @@ declare global {
 
 export function requireSession(prisma: PrismaClient) {
   return async (request: Request, response: Response, next: NextFunction) => {
+    const authorization = request.header("authorization");
+    if (authorization?.startsWith("Bearer ")) {
+      try {
+        const secret = process.env.JWT_SECRET;
+        if (!secret) {
+          response.status(503).json({ code: "JWT_DISABLED", message: "JWT authentication is not configured." });
+          return;
+        }
+        const payload = jwt.verify(authorization.slice(7), secret, { issuer: "taskflow" });
+        const subject = typeof payload === "object" && typeof payload.sub === "string" ? payload.sub : null;
+        if (!subject) {
+          response.status(401).json({ code: "JWT_INVALID", message: "The access token is invalid." });
+          return;
+        }
+        const user = await prisma.user.findUnique({
+          where: { id: subject },
+          select: { id: true, email: true, name: true, emailVerified: true },
+        });
+        if (!user) {
+          response.status(401).json({ code: "JWT_INVALID", message: "The access token is invalid." });
+          return;
+        }
+        request.authUser = user;
+        next();
+        return;
+      } catch {
+        response.status(401).json({ code: "JWT_INVALID", message: "The access token is invalid." });
+        return;
+      }
+    }
+
     if (!request.session.userId) {
       response.status(401).json({
         code: "UNAUTHENTICATED",
@@ -28,7 +60,10 @@ export function requireSession(prisma: PrismaClient) {
     }
 
     const [user, session] = await Promise.all([
-      prisma.user.findUnique({ where: { id: request.session.userId } }),
+      prisma.user.findUnique({
+        where: { id: request.session.userId },
+        select: { id: true, email: true, name: true, emailVerified: true },
+      }),
       prisma.session.findUnique({ where: { id: request.sessionID } }),
     ]);
 

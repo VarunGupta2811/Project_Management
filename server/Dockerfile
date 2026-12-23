@@ -16,4 +16,4 @@ COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/server/dist /app/dist
 COPY --from=build /app/server/prisma /app/prisma
 EXPOSE 4000
-CMD ["node", "dist/server.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]

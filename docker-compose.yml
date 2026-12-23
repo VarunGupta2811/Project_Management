@@ -11,8 +11,13 @@ services:
       DATABASE_URL: postgresql://taskflow:taskflow@postgres:5432/taskflow
       REDIS_URL: redis://redis:6379
       SESSION_SECRET: docker-development-session-secret
+      JWT_SECRET: docker-development-jwt-secret
+      OTP_HMAC_SECRET: docker-development-otp-hmac-secret
+      APPROVAL_HMAC_SECRET: docker-development-approval-hmac-secret
     ports:
       - "4000:4000"
+    volumes:
+      - server_uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,25 +65,7 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: taskflow
-      MINIO_ROOT_PASSWORD: taskflow-local
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  server_uploads:

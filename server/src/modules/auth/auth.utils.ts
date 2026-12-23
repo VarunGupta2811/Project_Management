@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
-import { createHash, randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 
 export function hashOtp(otp: string) {
-  return createHash("sha256").update(otp).digest("hex");
+  const secret = process.env.OTP_HMAC_SECRET ?? process.env.SESSION_SECRET;
+  if (!secret) throw new Error("OTP_HMAC_SECRET or SESSION_SECRET must be configured.");
+  return createHmac("sha256", secret).update(otp).digest("hex");
 }
 
 export function generateOtp() {
