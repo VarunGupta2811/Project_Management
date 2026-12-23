@@ -1,0 +1,65 @@
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuthStore } from "../store/auth";
+import type { ApiError } from "../api/client";
+import { useState } from "react";
+
+const schema = z.object({
+  email: z.email("Enter a valid email"),
+  password: z.string().min(1, "Password is required"),
+});
+
+type FormValues = z.infer<typeof schema>;
+
+export default function LoginPage() {
+  const login = useAuthStore((state) => state.login);
+  const navigate = useNavigate();
+  const [serverError, setServerError] = useState("");
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+  });
+
+  async function onSubmit(values: FormValues) {
+    setServerError("");
+    try {
+      await login(values.email, values.password);
+      navigate("/dashboard");
+    } catch (error) {
+      setServerError((error as ApiError).message);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <div>
+          <span className="eyebrow">Welcome back</span>
+          <h1>Sign in to TaskFlow</h1>
+        </div>
+        <form onSubmit={handleSubmit(onSubmit)} noValidate>
+          <label htmlFor="email">Email</label>
+          <input id="email" type="email" autoComplete="email" {...register("email")} />
+          {errors.email && <p className="field-error">{errors.email.message}</p>}
+
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" autoComplete="current-password" {...register("password")} />
+          {errors.password && <p className="field-error">{errors.password.message}</p>}
+
+          {serverError && <p className="form-error" role="alert">{serverError}</p>}
+          <button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Signing in..." : "Sign in"}
+          </button>
+        </form>
+        <p className="auth-link">
+          New to TaskFlow? <Link to="/register">Create an account</Link>
+        </p>
+      </section>
+    </main>
+  );
+}
