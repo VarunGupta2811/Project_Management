@@ -21,6 +21,19 @@ async function requireWorkspaceMember(prisma: PrismaClient, userId: string, work
   return workspace;
 }
 
+async function requireWorkspaceAdmin(prisma: PrismaClient, userId: string, workspaceId: string) {
+  const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId } });
+  if (!workspace) throw httpError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
+  if (workspace.ownerId === userId) return workspace;
+  const member = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId } },
+  });
+  if (!member || member.role !== "ADMIN") {
+    throw httpError(403, "FORBIDDEN", "Workspace admin access is required.");
+  }
+  return workspace;
+}
+
 async function requireProjectRole(
   prisma: PrismaClient,
   userId: string,
@@ -78,7 +91,7 @@ export function projectRouter(prisma: PrismaClient) {
   router.post("/workspaces/:workspaceId/projects", async (request: Request, response: Response, next) => {
     try {
       const workspaceId = getRouteParam(request.params.workspaceId, "workspaceId");
-      await requireWorkspaceMember(prisma, request.authUser!.id, workspaceId);
+      await requireWorkspaceAdmin(prisma, request.authUser!.id, workspaceId);
       const input = projectCreateSchema.parse(request.body);
       const project = await prisma.project.create({
         data: {

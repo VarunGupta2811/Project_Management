@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink } from "node:fs/promises";
+import { mkdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import multer from "multer";
 import { Router, type Request, type Response } from "express";
@@ -48,7 +48,7 @@ async function requireTaskProjectRole(
   return task;
 }
 
-export function attachmentRouter(prisma: PrismaClient, io?: SocketServer) {
+export function attachmentRouter(prisma: PrismaClient, _io?: SocketServer) {
   const router = Router();
   const storageRoot = path.resolve(process.env.UPLOAD_DIR ?? "uploads");
 
@@ -114,6 +114,18 @@ export function attachmentRouter(prisma: PrismaClient, io?: SocketServer) {
         const taskId = getRouteParam(request.params.taskId, "taskId");
         await requireTaskProjectRole(prisma, request.authUser!.id, taskId, ["MANAGER", "MEMBER"]);
         if (!request.file) throw httpError(400, "FILE_REQUIRED", "A file is required.");
+        const signature = (await readFile(request.file.path)).subarray(0, 16);
+        const looksPdf = signature.subarray(0, 4).toString("ascii") === "%PDF";
+        const looksPng = signature.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+        const looksJpeg = signature.subarray(0, 3).equals(Buffer.from([255,216,255]));
+        const invalidSignature =
+          (request.file.mimetype === "application/pdf" && !looksPdf) ||
+          (request.file.mimetype === "image/png" && !looksPng) ||
+          (request.file.mimetype === "image/jpeg" && !looksJpeg);
+        if (invalidSignature) {
+          await unlink(request.file.path).catch(() => undefined);
+          throw httpError(415, "UNSUPPORTED_FILE_TYPE", "File content does not match its MIME type.");
+        }
 
         let attachment;
         try {

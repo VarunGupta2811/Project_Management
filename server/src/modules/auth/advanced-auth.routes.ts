@@ -102,6 +102,15 @@ export function advancedAuthRouter(prisma: PrismaClient, csrfProtection: DoubleC
 
   router.post("/2fa/enable", csrfProtection, requireSession(prisma), async (request: Request, response: Response, next) => {
     try {
+      if (request.authUser!.emailVerified === false) {
+        response.status(403).json({ code: "EMAIL_NOT_VERIFIED", message: "Verify email before enabling 2FA." });
+        return;
+      }
+      const existing = await prisma.user.findUnique({ where: { id: request.authUser!.id } });
+      if (existing?.totpEnabled) {
+        response.status(409).json({ code: "TOTP_ALREADY_ENABLED", message: "TOTP is already enabled." });
+        return;
+      }
       const secret = generateSecret();
       await prisma.user.update({
         where: { id: request.authUser!.id },
@@ -142,6 +151,15 @@ export function advancedAuthRouter(prisma: PrismaClient, csrfProtection: DoubleC
 
   router.post("/2fa/disable", csrfProtection, requireSession(prisma), async (request: Request, response: Response, next) => {
     try {
+      const code = typeof request.body.code === "string" ? request.body.code : "";
+      const user = await prisma.user.findUnique({ where: { id: request.authUser!.id } });
+      const result = user?.twoFactorSecret
+        ? verifySync({ secret: user.twoFactorSecret, token: code })
+        : null;
+      if (!user?.totpEnabled || !result?.valid) {
+        response.status(400).json({ code: "TOTP_INVALID", message: "A valid TOTP code is required." });
+        return;
+      }
       await prisma.user.update({
         where: { id: request.authUser!.id },
         data: { twoFactorSecret: null, totpEnabled: false },

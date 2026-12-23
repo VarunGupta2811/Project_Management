@@ -181,12 +181,18 @@ export function authRouter(
       });
 
       if (user.totpEnabled) {
-        request.session.mfaUserId = user.id;
-        response.status(403).json({
-          code: "MFA_REQUIRED",
-          message: "TOTP verification is required.",
-          csrfToken: request.app.locals.generateCsrfToken(request, response),
-          details: undefined,
+        request.session.regenerate((regenerateError) => {
+          if (regenerateError) {
+            next(regenerateError);
+            return;
+          }
+          request.session.mfaUserId = user.id;
+          response.status(403).json({
+            code: "MFA_REQUIRED",
+            message: "TOTP verification is required.",
+            csrfToken: request.app.locals.generateCsrfToken(request, response),
+            details: undefined,
+          });
         });
         return;
       }

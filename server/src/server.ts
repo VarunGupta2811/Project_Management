@@ -67,15 +67,10 @@ io.on("connection", (socket) => {
           });
           if (!task || task.deletedAt) return;
           if (task.project.workspace.ownerId !== userId) {
-            const [projectMember, workspaceMember] = await Promise.all([
-              prisma.projectMember.findUnique({
-                where: { projectId_userId: { projectId: task.projectId, userId } },
-              }),
-              prisma.workspaceMember.findUnique({
-                where: { workspaceId_userId: { workspaceId: task.project.workspaceId, userId } },
-              }),
-            ]);
-            if (!projectMember && !workspaceMember) return;
+            const projectMember = await prisma.projectMember.findUnique({
+              where: { projectId_userId: { projectId: task.projectId, userId } },
+            });
+            if (!projectMember && task.project.workspace.ownerId !== userId) return;
           }
           await socket.join(`task:${taskId}`);
         })();

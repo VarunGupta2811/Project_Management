@@ -47,14 +47,6 @@ export function workspaceRouter(prisma: PrismaClient) {
           ownerId: true,
           createdAt: true,
           updatedAt: true,
-          members: {
-            select: {
-              workspaceId: true,
-              userId: true,
-              role: true,
-              createdAt: true,
-            },
-          },
         },
       });
       response.json({ data: workspaces, page: 1, limit: workspaces.length });
@@ -138,12 +130,12 @@ export function workspaceRouter(prisma: PrismaClient) {
       const input = workspaceInvitationSchema.parse(request.body);
       const user = await prisma.user.findUnique({ where: { email: input.email } });
       if (user) {
-        await prisma.workspaceMember.upsert({
-          where: {
-            workspaceId_userId: { workspaceId, userId: user.id },
+        await prisma.notification.create({
+          data: {
+            userId: user.id,
+            type: "WORKSPACE_INVITATION",
+            payload: { workspaceId, message: "You were invited to join a workspace." },
           },
-          create: { workspaceId, userId: user.id, role: "MEMBER" },
-          update: {},
         });
       }
       response.status(202).json({

@@ -38,6 +38,27 @@ async function requireProjectRole(
   return project;
 }
 
+async function hasDependencyPath(
+  prisma: PrismaClient,
+  startTaskId: string,
+  targetTaskId: string,
+): Promise<boolean> {
+  const visited = new Set<string>();
+  const stack = [startTaskId];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current === targetTaskId) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    const dependencies = await prisma.taskDependency.findMany({
+      where: { taskId: current },
+      select: { dependsOnId: true },
+    });
+    stack.push(...dependencies.map((dependency) => dependency.dependsOnId));
+  }
+  return false;
+}
+
 async function notifyTaskAssignee(
   prisma: PrismaClient,
   io: SocketServer | undefined,
@@ -55,7 +76,7 @@ async function notifyTaskAssignee(
   io?.to(`user:${assigneeId}`).emit("notification:created", notification);
 }
 
-export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
+export function taskRouter(prisma: PrismaClient, _io?: SocketServer) {
   const router = Router();
 
   router.get("/projects/:projectId/tasks", async (request: Request, response: Response, next) => {
@@ -77,7 +98,9 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
         projectId,
         deletedAt: null,
         ...(typeof request.query.status === "string"
-          ? { status: request.query.status as "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE" }
+          ? (["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"].includes(request.query.status)
+              ? { status: request.query.status as "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE" }
+              : (() => { throw httpError(422, "INVALID_STATUS", "Invalid task status."); })())
           : {}),
         ...(typeof request.query.assigneeId === "string"
           ? { assigneeId: request.query.assigneeId }
@@ -119,6 +142,9 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
         "MEMBER",
       ]);
       const input = taskCreateSchema.parse(request.body);
+      if (input.status === "DONE") {
+        throw httpError(409, "APPROVAL_REQUIRED", "Only manager approval can create a task as Done.");
+      }
       if (input.assigneeId) {
         const assigneeMember = await prisma.projectMember.findUnique({
           where: { projectId_userId: { projectId, userId: input.assigneeId } },
@@ -202,8 +228,7 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       await requireProjectRole(prisma, request.authUser!.id, task.projectId, ["MANAGER", "MEMBER"]);
       const input = taskUpdateSchema.parse(request.body);
       if (input.assigneeId !== undefined) {
-        if (input.assigneeId === null) {
-        } else {
+        if (input.assigneeId !== null) {
           const assigneeMember = await prisma.projectMember.findUnique({
             where: { projectId_userId: { projectId: task.projectId, userId: input.assigneeId } },
           });
@@ -211,8 +236,7 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
         }
       }
       if (input.parentId !== undefined) {
-        if (input.parentId === null) {
-        } else {
+        if (input.parentId !== null) {
           const parent = await prisma.task.findUnique({ where: { id: input.parentId } });
           if (!parent || parent.projectId !== task.projectId || parent.deletedAt) {
             throw httpError(422, "INVALID_PARENT", "Parent task must belong to this project.");
@@ -301,6 +325,9 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       if (!dependency || dependency.projectId !== task.projectId || dependency.deletedAt) {
         throw httpError(422, "INVALID_DEPENDENCY", "Dependency must belong to this project.");
       }
+      if (await hasDependencyPath(prisma, input.dependsOnId, task.id)) {
+        throw httpError(409, "DEPENDENCY_CYCLE", "Adding this dependency would create a cycle.");
+      }
       await prisma.taskDependency.create({
         data: { taskId: task.id, dependsOnId: input.dependsOnId },
       });
@@ -334,6 +361,16 @@ export function taskRouter(prisma: PrismaClient, io?: SocketServer) {
       await requireProjectRole(prisma, request.authUser!.id, task.projectId, ["MANAGER"]);
       if (task.assigneeId === request.authUser!.id) {
         throw httpError(409, "CONFLICT_OF_INTEREST", "A user cannot approve their own task.");
+      }
+      const incompleteDependencies = await prisma.taskDependency.findMany({
+        where: {
+          taskId: task.id,
+          dependsOn: { status: { not: "DONE" }, deletedAt: null },
+        },
+        select: { dependsOnId: true },
+      });
+      if (incompleteDependencies.length > 0) {
+        throw httpError(409, "DEPENDENCIES_INCOMPLETE", "All dependencies must be Done before approval.");
       }
       await prisma.$transaction(async (transaction) => {
         const secret = process.env.APPROVAL_HMAC_SECRET ?? process.env.SESSION_SECRET;

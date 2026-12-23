@@ -3,16 +3,20 @@ import type { PrismaClient } from "@prisma/client";
 import type { Server as SocketServer } from "socket.io";
 import { getRouteParam } from "../../utils/http.js";
 
-export function notificationRouter(prisma: PrismaClient, io?: SocketServer) {
+export function notificationRouter(prisma: PrismaClient, _io?: SocketServer) {
   const router = Router();
 
   router.get("/notifications", async (request: Request, response: Response, next) => {
     try {
-      const limit = Math.min(Math.max(Number(request.query.limit ?? 50), 1), 100);
+      const limitParam = typeof request.query.limit === "string" ? Number(request.query.limit) : 50;
+      if (!Number.isInteger(limitParam) || limitParam < 1 || limitParam > 100) {
+        response.status(422).json({ code: "INVALID_PAGINATION", message: "Limit must be a positive integer." });
+        return;
+      }
       const data = await prisma.notification.findMany({
         where: { userId: request.authUser!.id },
         orderBy: { createdAt: "desc" },
-        take: limit,
+        take: limitParam,
       });
       response.json({
         data,

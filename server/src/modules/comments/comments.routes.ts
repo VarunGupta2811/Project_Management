@@ -27,7 +27,7 @@ async function requireTaskAccess(prisma: PrismaClient, userId: string, taskId: s
   return task;
 }
 
-export function commentRouter(prisma: PrismaClient, io?: SocketServer) {
+export function commentRouter(prisma: PrismaClient, _io?: SocketServer) {
   const router = Router();
 
   router.get("/tasks/:taskId/comments", async (request: Request, response: Response, next) => {
@@ -37,7 +37,7 @@ export function commentRouter(prisma: PrismaClient, io?: SocketServer) {
       const comments = await prisma.comment.findMany({
         where: { taskId: task.id, deletedAt: null },
         orderBy: { createdAt: "asc" },
-        include: { author: { select: { id: true, name: true, email: true } } },
+        include: { author: { select: { id: true, name: true } } },
       });
       response.json({ data: comments });
     } catch (error) {
@@ -50,13 +50,20 @@ export function commentRouter(prisma: PrismaClient, io?: SocketServer) {
       const taskId = getRouteParam(request.params.taskId, "taskId");
       const input = commentCreateSchema.parse(request.body);
       const task = await requireTaskAccess(prisma, request.authUser!.id, taskId);
+      const projectMember = await prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId: task.projectId, userId: request.authUser!.id } },
+      });
+      if (task.project.workspace.ownerId !== request.authUser!.id &&
+          (!projectMember || projectMember.role === "VIEWER")) {
+        throw httpError(403, "FORBIDDEN", "Comments require member or manager access.");
+      }
       const comment = await prisma.comment.create({
         data: {
           taskId: task.id,
           authorId: request.authUser!.id,
           body: input.body,
         },
-        include: { author: { select: { id: true, name: true, email: true } } },
+        include: { author: { select: { id: true, name: true } } },
       });
       request.app.locals.io?.to(`task:${task.id}`).emit("comment:created", comment);
       request.app.locals.io?.to(`project:${task.projectId}`).emit("task:commented", {
