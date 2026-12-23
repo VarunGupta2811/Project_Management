@@ -35,6 +35,7 @@ export default function LoginPage() {
     } catch (error) {
       const apiError = error as ApiError & { code?: string };
       if (apiError.code === "MFA_REQUIRED") {
+        if (apiError.csrfToken) setCsrfToken(apiError.csrfToken);
         setMfaRequired(true);
         setServerError("");
       } else {

@@ -134,6 +134,7 @@ export function attachmentRouter(prisma: PrismaClient, _io?: SocketServer) {
               taskId,
               uploadedBy: request.authUser!.id,
               fileKey: path.basename(request.file.filename),
+              originalName: request.file.originalname,
               mimeType: request.file.mimetype,
               size: request.file.size,
             },
@@ -164,7 +165,7 @@ export function attachmentRouter(prisma: PrismaClient, _io?: SocketServer) {
         attachment.taskId,
         ["MANAGER", "MEMBER", "VIEWER"],
       );
-      response.download(path.join(storageRoot, attachment.fileKey), attachment.fileKey);
+      response.download(path.join(storageRoot, attachment.fileKey), attachment.originalName);
     } catch (error) {
       next(error);
     }

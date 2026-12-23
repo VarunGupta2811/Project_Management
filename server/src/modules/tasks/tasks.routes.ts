@@ -376,7 +376,7 @@ export function taskRouter(prisma: PrismaClient, _io?: SocketServer) {
         const secret = process.env.APPROVAL_HMAC_SECRET ?? process.env.SESSION_SECRET;
         if (!secret) throw httpError(503, "APPROVAL_DISABLED", "Approval signing is not configured.");
         const signature = createHmac("sha256", secret)
-          .update(`${task.id}:${request.authUser!.id}:${Date.now()}`)
+          .update(`${task.id}:${request.authUser!.id}:APPROVED`)
           .digest("hex");
         await transaction.approval.create({
           data: {

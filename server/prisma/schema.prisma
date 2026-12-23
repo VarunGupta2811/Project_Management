@@ -294,6 +294,7 @@ model Attachment {
   taskId     String
   uploadedBy String
   fileKey    String
+  originalName String
   mimeType   String
   size       Int
   createdAt  DateTime @default(now())

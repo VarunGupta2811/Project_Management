@@ -2,6 +2,7 @@ export type ApiError = {
   code: string;
   message: string;
   details?: unknown;
+  csrfToken?: string;
 };
 
 let csrfToken: string | null = null;

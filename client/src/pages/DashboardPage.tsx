@@ -13,6 +13,7 @@ export default function DashboardPage() {
   const [totpQr, setTotpQr] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [jwtStatus, setJwtStatus] = useState("");
+  const [disableTotpCode, setDisableTotpCode] = useState("");
 
   async function enableTotp() {
     setError("");
@@ -39,10 +40,14 @@ export default function DashboardPage() {
   }
 
   async function disableTotp() {
-    await apiRequest("/auth/2fa/disable", { method: "POST" }).catch((requestError) =>
+    await apiRequest("/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ code: disableTotpCode }),
+    }).catch((requestError) =>
       setError((requestError as ApiError).message),
     );
     setTotpQr("");
+    setDisableTotpCode("");
   }
 
   async function issueJwt() {
@@ -100,10 +105,18 @@ export default function DashboardPage() {
             <h2>Advanced authentication</h2>
           </div>
           <div className="security-actions">
+            <input
+              aria-label="TOTP code to disable"
+              inputMode="numeric"
+              maxLength={6}
+              value={disableTotpCode}
+              onChange={(event) => setDisableTotpCode(event.target.value.replace(/\D/g, ""))}
+              placeholder="TOTP code"
+            />
             <button type="button" className="primary-button" onClick={() => void enableTotp()}>
               Set up TOTP
             </button>
-            <button type="button" className="secondary-button" onClick={() => void disableTotp()}>
+            <button type="button" className="secondary-button" disabled={disableTotpCode.length !== 6} onClick={() => void disableTotp()}>
               Disable TOTP
             </button>
             <button type="button" className="secondary-button" onClick={() => void issueJwt()}>

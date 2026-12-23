@@ -180,6 +180,37 @@ export function workspaceRouter(prisma: PrismaClient) {
           },
         },
       });
+
+      router.post("/:id/invitations/notifications/:notificationId/accept", async (request: Request, response: Response, next) => {
+        try {
+          const workspaceId = getRouteParam(request.params.id, "id");
+          const notificationId = getRouteParam(request.params.notificationId, "notificationId");
+          const notification = await prisma.notification.findFirst({
+            where: {
+              id: notificationId,
+              userId: request.authUser!.id,
+              type: "WORKSPACE_INVITATION",
+            },
+          });
+          if (!notification) throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found.");
+          const payload = notification.payload as { workspaceId?: string };
+          if (payload.workspaceId !== workspaceId) {
+            throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found.");
+          }
+          await prisma.workspaceMember.upsert({
+            where: { workspaceId_userId: { workspaceId, userId: request.authUser!.id } },
+            create: { workspaceId, userId: request.authUser!.id, role: "MEMBER" },
+            update: {},
+          });
+          await prisma.notification.update({
+            where: { id: notification.id },
+            data: { readAt: new Date(), payload: { workspaceId, message: "Workspace invitation accepted." } },
+          });
+          response.status(201).json({ workspaceId, role: "MEMBER" });
+        } catch (error) {
+          next(error);
+        }
+      });
       await prisma.projectMember.deleteMany({
         where: {
           userId,

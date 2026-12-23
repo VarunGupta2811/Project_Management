@@ -41,7 +41,7 @@ declare module "express-session" {
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
-  app.set("trust proxy", "loopback, linklocal, uniquelocal");
+  app.set("trust proxy", 1);
   if (process.env.NODE_ENV === "production") {
     if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required in production.");
     if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required in production.");
@@ -149,8 +149,8 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.use("/api/v1/auth", authRateLimit, authRouter(prisma, redis, doubleCsrfProtection));
-  app.use("/api/v1/auth", authRateLimit, advancedAuthRouter(prisma, doubleCsrfProtection));
-  app.use("/api/v1/auth", authRateLimit, oauthRouter(prisma));
+  app.use("/api/v1/auth", advancedAuthRouter(prisma, doubleCsrfProtection));
+  app.use("/api/v1/auth", oauthRouter(prisma));
   app.use("/api/v1", doubleCsrfProtection);
   app.use("/api/v1/workspaces", requireSession(prisma), workspaceRouter(prisma));
   app.use("/api/v1/projects", requireSession(prisma), projectRouter(prisma));

@@ -113,7 +113,18 @@ export function oauthRouter(prisma: PrismaClient) {
           return;
         }
         request.session.userId = (user as { id: string }).id;
-        response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
+        void prisma.session.create({
+          data: {
+            id: request.sessionID,
+            userId: (user as { id: string }).id,
+            csrfToken: "",
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            userAgent: request.get("user-agent") ?? null,
+            ip: request.ip ?? null,
+          },
+        }).then(() => {
+          response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
+        }).catch(next);
       });
     })(request, response, next);
   });
@@ -152,7 +163,18 @@ export function oauthRouter(prisma: PrismaClient) {
           return;
         }
         request.session.userId = (user as { id: string }).id;
-        response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
+        void prisma.session.create({
+          data: {
+            id: request.sessionID,
+            userId: (user as { id: string }).id,
+            csrfToken: "",
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            userAgent: request.get("user-agent") ?? null,
+            ip: request.ip ?? null,
+          },
+        }).then(() => {
+          response.redirect(`${process.env.CLIENT_ORIGIN ?? "http://localhost:5173"}/dashboard`);
+        }).catch(next);
       });
     })(request, response, next);
   });
